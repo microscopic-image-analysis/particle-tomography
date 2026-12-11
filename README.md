@@ -67,11 +67,17 @@ voxel_volume = model.get_volume()
 points, weights, bandwidth = model.get_volume_sparse()
 ```
 
+At atomic resolution, atoms can be traced directly from the Gaussians, without a voxel grid:
+
+```python
+positions, intensities = model.trace_atoms(diameter=7)  # atom size in pixels
+```
+
 See the documentation and example scripts for advanced training plans, plotting, and evaluation utilities.
 
 ## Tests
 
-A small CPU-only smoke test suite checks the bundled protein loader, model initialization, a tiny reconstruction, save/load, FSC, R-factor, and operation without CUDA.
+A small CPU-only smoke test suite checks the bundled protein loader, model initialization, a tiny reconstruction, save/load, FSC, R-factor, atom tracing, and operation without CUDA.
 
 ```bash
 pip install -e .[test]

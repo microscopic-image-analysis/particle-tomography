@@ -112,3 +112,32 @@ def test_fsc_identical_volume_is_one():
 
     assert frequencies.shape == correlations.shape
     assert np.allclose(correlations, 1.0)
+
+
+def test_fraction_of_gaussian_in_ball():
+    from particle_tomography.tracing import _fraction_in_ball
+
+    # Centred ball of two standard deviations: erf(sqrt(2)) - sqrt(2 / pi) * 2 * exp(-2)
+    assert np.isclose(_fraction_in_ball(np.array([0.0]), 2.0, 1.0)[0], 0.7385358700508894)
+    # Off-centre ball, against Monte Carlo integration
+    rng = np.random.default_rng(0)
+    samples = rng.normal(size=(400_000, 3))
+    expected = np.mean(np.linalg.norm(samples - np.array([1.5, 0.0, 0.0]), axis=1) < 2.0)
+    assert np.isclose(_fraction_in_ball(np.array([1.5]), 2.0, 1.0)[0], expected, atol=3e-3)
+
+
+def test_trace_atoms_finds_atoms_made_of_several_gaussians():
+    rng = np.random.default_rng(0)
+    atoms = np.array([[-8.0, 0.0, 0.0], [8.0, 0.0, 0.0], [0.0, 9.0, 0.0]])   # pixels from the centre
+    gaussians_per_atom = (2, 4, 8)
+    points = np.concatenate([atom + 0.2 * rng.normal(size=(n, 3)) for atom, n in zip(atoms, gaussians_per_atom)])
+    images, rotations, shifts = (torch.ones((2, 32, 32)), torch.eye(3).repeat(2, 1, 1), torch.zeros((2, 2)))
+    model = ParticleTomographyModel(images, rotations, shifts, initial_points=torch.from_numpy(points / 16),
+                                    start_bandwidth=1.5, device="cpu", random_seed=0)
+
+    positions, intensities = model.trace_atoms(diameter=7)
+
+    order = np.argsort(intensities.numpy())
+    assert positions.shape == (3, 3)
+    assert np.allclose(positions.numpy()[order] * 16, atoms, atol=0.3)
+    assert np.allclose(intensities.numpy()[order] / intensities.min().item(), [1, 2, 4], rtol=0.05)

@@ -1,3 +1,4 @@
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -7,6 +8,7 @@ from particle_tomography.utils import fsc
 from particle_tomography.utils import quat_to_matrix, matrix_to_quat
 from particle_tomography.plot import plot_volume, plot_weights, plot_fsc, plot_points
 from particle_tomography.raster3d import rasterize_and_smooth_3d_blocked
+from particle_tomography.tracing import trace_atoms
 
 class ParticleTomographyModel(nn.Module):
     """Sparse particle model for tilt-series tomographic reconstruction.
@@ -150,6 +152,22 @@ class ParticleTomographyModel(nn.Module):
     def get_volume_sparse(self):
         """Return the sparse particle representation as points, weights, and bandwidth."""
         return self.points.detach().cpu(), self.point_weights.detach().cpu(), self.bandwidth.detach().cpu()
+
+    def trace_atoms(self, diameter, separation=None, smoothing=1.0, threshold=0.4):
+        """Locate atoms directly from the Gaussians, without converting them to voxels.
+
+        ``diameter``, ``separation`` and ``smoothing`` are in pixels, see ``particle_tomography.tracing.trace_atoms``.
+        Returns the positions of the atoms inside the volume of ``get_volume``, in the coordinates of the points,
+        and their intensities: the density of ``get_volume`` integrated over a ball of the given diameter.
+        """
+        points, weights, bandwidth = self.get_volume_sparse()
+        grid_size = torch.tensor([self.grid_size_x, self.grid_size_y, max(self.grid_size_x, self.grid_size_y)])
+        pixels_per_unit = grid_size.max().item() / 2   # the longest side of the volume spans [-1, 1]
+        positions, intensities = trace_atoms(points.numpy() * pixels_per_unit, weights.numpy(), bandwidth.item(),
+                                             diameter, separation, smoothing, threshold, device=self.device)
+        inside = (np.abs(positions) < grid_size.numpy() / 2).all(axis=1)
+        return (torch.from_numpy(positions[inside] / pixels_per_unit).to(points.dtype),
+                torch.from_numpy(intensities[inside] * self.scale.mean().item()).to(weights.dtype))
 
     def get_fsc(self, true_vol):
         """
